@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Limnigraf Seri İzleyici</title>
+<style>
+:root{
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+  --bg:#eef3f1; --surface:#ffffff; --ink:#14221d; --muted:#5c6f67; --line:#cfdad5;
+  --accent:#0f6b57; --accent-ink:#ffffff; --rx:#0b5d8a; --tx:#9a4b0a; --err:#a62323; --logbg:#f7faf9;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0e1714; --surface:#16231f; --ink:#e4efea; --muted:#92a69d; --line:#2b3d37;
+    --accent:#4cc3a4; --accent-ink:#06211a; --rx:#6cc1ee; --tx:#f0b36a; --err:#ff8a8a; --logbg:#0b1411;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0e1714; --surface:#16231f; --ink:#e4efea; --muted:#92a69d; --line:#2b3d37;
+  --accent:#4cc3a4; --accent-ink:#06211a; --rx:#6cc1ee; --tx:#f0b36a; --err:#ff8a8a; --logbg:#0b1411;
+  color-scheme:dark;
+}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*,*::before,*::after{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:720px;margin:0 auto;padding:14px 14px 28px}
+h1{font-size:1.3rem;margin:4px 0 2px}
+.sub{color:var(--muted);margin:0 0 12px;font-size:.92rem}
+section{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
+h2{font-size:1rem;margin:0 0 8px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+label{display:flex;flex-direction:column;font-size:.82rem;color:var(--muted);gap:3px;flex:1 1 90px}
+select,input[type=text],input[type=number]{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 8px;width:100%;min-height:44px}
+button{font:inherit;min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button.main{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:1px}
+#status{font-weight:600;margin-top:8px}
+#status.on{color:var(--accent)} #status.bad{color:var(--err)}
+.note{font-size:.85rem;color:var(--muted);margin:8px 0 0}
+.mono{font-family:ui-monospace,"Cascadia Mono",Menlo,Consolas,monospace}
+#log{height:320px;overflow:auto;background:var(--logbg);border:1px solid var(--line);border-radius:8px;padding:8px;font-size:.8rem;line-height:1.5;white-space:pre-wrap;word-break:break-all}
+.rx{color:var(--rx)} .tx{color:var(--tx)} .sys{color:var(--muted)} .er{color:var(--err)}
+.chk{flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-size:.9rem;flex:1 1 140px}
+.chk input{width:22px;height:22px}
+#warn{display:none;border-color:var(--err);color:var(--err)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Limnigraf Seri İzleyici</h1>
+  <p class="sub">USB-C OTG ve RS232-USB kablo ile cihazdan gelen baytları görün, el ile bayt gönderin ve kaydedin.</p>
+
+  <section id="warn">
+    <strong>Bu tarayıcı seri portu desteklemiyor.</strong>
+    <p class="note" style="color:inherit">Android’de güncel Chrome ile açın, kabloyu OTG adaptörle takın. Bazı telefonlarda ya da sürümlerde destek yoktur. O durumda aynı sayfayı laptopta Chrome veya Edge ile kullanabilirsiniz.</p>
+  </section>
+
+  <section>
+    <h2>Bağlantı</h2>
+    <div class="row">
+      <label>Baud
+        <select id="baud">
+          <option>1200</option><option>2400</option><option>9600</option>
+          <option selected>19200</option><option>38400</option><option>57600</option><option>115200</option>
+        </select>
+      </label>
+      <label>Veri biti
+        <select id="databits"><option>7</option><option selected>8</option></select>
+      </label>
+      <label>Parity
+        <select id="parity"><option value="none" selected>Yok</option><option value="even">Çift</option><option value="odd">Tek</option></select>
+      </label>
+      <label>Stop biti
+        <select id="stopbits"><option selected>1</option><option>2</option></select>
+      </label>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button id="connect" class="main">Bağlan</button>
+      <button id="connectUsb" class="main">USB ile bağlan (FTDI)</button>
+      <button id="disconnect" disabled>Bağlantıyı kes</button>
+    </div>
+    <div id="status" class="bad">Bağlı değil</div>
+    <div class="row" style="margin-top:6px">
+      <label class="chk"><input id="dtr" type="checkbox" checked> DTR açık</label>
+      <label class="chk"><input id="rts" type="checkbox" checked> RTS açık</label>
+    </div>
+    <p class="note">Bazı cihazlar DTR ve RTS hatları açıkken cevap verir. Cevap gelmezse bunları değiştirip deneyin.</p>
+    <p class="note">Akım programı bu cihazla 19200 baud, 8 bit, parity yok, 1 stop biti ve DTR/RTS açık kullanıyor. Varsayılan ayar budur.</p>
+  </section>
+
+  <section>
+    <h2>USB aygıt tanı (WebUSB)</h2>
+    <p class="note" style="margin:0 0 8px">Seri port listesi boş çıkıyorsa kablonuzun çipini öğrenmek için kullanın. Hiçbir komut göndermez, yalnızca aygıtın kimliğini okur.</p>
+    <button id="usbBtn" class="main">USB aygıtını göster</button>
+    <div id="usbRes" class="mono note" style="white-space:pre-wrap"></div>
+  </section>
+
+  <section>
+    <h2>Limnigraf oku</h2>
+    <p class="note" style="margin:0 0 8px">Akım programının “Limnigraf Oku” düğmesiyle aynı sırayı uygular. Yalnızca okuma yapar, cihaza ayar yazmaz.</p>
+    <div class="row">
+      <button id="oku" class="main" disabled>Limnigraf oku</button>
+      <label class="chk"><input id="okuAuto" type="checkbox"> Her 3 sn’de bir oku</label>
+    </div>
+    <div style="margin:12px 0 4px;color:var(--muted);font-size:.85rem">Anlık seviye (ham değer)</div>
+    <div id="okuLevel" class="mono" style="font-size:2.2rem;font-weight:700">—</div>
+    <div id="okuRes" class="mono note" style="white-space:pre-wrap"></div>
+  </section>
+
+  <section>
+    <h2>Gönder</h2>
+    <div class="row">
+      <label style="flex-basis:100%">Veri
+        <input id="data" type="text" class="mono" placeholder="Örnek hex: 01 03 00 00 00 02" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </label>
+      <label>Biçim
+        <select id="fmt"><option value="hex" selected>Hex</option><option value="ascii">ASCII</option></select>
+      </label>
+      <label>Sonuna ekle
+        <select id="eol"><option value="none" selected>Yok</option><option value="cr">CR</option><option value="lf">LF</option><option value="crlf">CR+LF</option></select>
+      </label>
+      <label>CRC16 ekle
+        <select id="crc">
+          <option value="none" selected>Yok</option>
+          <option value="modbus">Modbus (alt bayt önce)</option>
+          <option value="ccitt">CCITT-FALSE (üst bayt önce)</option>
+          <option value="xmodem">XMODEM (üst bayt önce)</option>
+        </select>
+      </label>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button id="send" class="main" disabled>Gönder</button>
+      <label style="flex:0 1 120px">Tekrar (sn)
+        <input id="every" type="number" min="0" step="0.5" value="0">
+      </label>
+      <button id="stoprep" disabled>Tekrarı durdur</button>
+    </div>
+    <p class="note">Tekrar değeri 0’dan büyükse veri o aralıkla sürekli gönderilir. Bu uygulama Akım cihazına ait hazır komut içermez. Komutları sizin göndereceğiniz bayt dizisinden alır.</p>
+  </section>
+
+  <section>
+    <h2>Değer bulucu</h2>
+    <p class="note" style="margin:0 0 8px">Cihaz ekranında ya da Akım programında gördüğünüz seviye veya debi değerini yazın. Sayfa, son gelen veri çerçevesinde bu sayıyı hangi baytların taşıdığını arar. Böylece protokolü çözmeden de okuma yeri bulunabilir.</p>
+    <div class="row">
+      <label>Bilinen değer
+        <input id="fv" type="text" inputmode="decimal" placeholder="Örnek: 1.25" autocomplete="off">
+      </label>
+      <button id="find" class="main">Son çerçevede ara</button>
+    </div>
+    <div id="fres" class="mono note" style="white-space:pre-wrap"></div>
+  </section>
+
+  <section>
+    <h2>Kayıt</h2>
+    <div id="log" class="mono" aria-live="polite"></div>
+    <div class="row" style="margin-top:10px">
+      <label class="chk"><input id="showascii" type="checkbox" checked> ASCII karşılığını göster</label>
+      <button id="copy">Kopyala</button>
+      <button id="save">Dosyaya kaydet</button>
+      <button id="clear">Temizle</button>
+    </div>
+    <p class="note">Kayıt, Akım programı ile aynı işlemi yaparken laptopta alınan seri port kaydıyla karşılaştırmak için işe yarar.</p>
+  </section>
+</main>
+
+<script>
+(function(){
+  var $=function(id){return document.getElementById(id)};
+  var port=null, reader=null, writer=null, keepReading=false, repTimer=null;
+  var logEl=$("log"), lines=[], rxBuf=[], rxTimer=null, lastRx=[], rxq=[];
+
+  if(!("serial" in navigator)){ $("warn").style.display="block"; $("connect").disabled=true; }
+
+  function ts(){
+    var d=new Date(), p=function(n,l){return String(n).padStart(l||2,"0")};
+    return p(d.getHours())+":"+p(d.getMinutes())+":"+p(d.getSeconds())+"."+p(d.getMilliseconds(),3);
+  }
+  function hex(arr){return Array.prototype.map.call(arr,function(b){return b.toString(16).padStart(2,"0").toUpperCase()}).join(" ")}
+  function asc(arr){return Array.prototype.map.call(arr,function(b){return (b>=32&&b<127)?String.fromCharCode(b):"."}).join("")}
+  function add(cls,text){
+    var s=document.createElement("div"); s.className=cls; s.textContent=text; logEl.appendChild(s);
+    lines.push(text);
+    if(lines.length>3000){lines.shift(); if(logEl.firstChild) logEl.removeChild(logEl.firstChild);}
+    logEl.scrollTop=logEl.scrollHeight;
+  }
+  function setStatus(t,ok){var s=$("status"); s.textContent=t; s.className=ok?"on":"bad";}
+  function setUi(connected){
+    $("connect").disabled=connected; $("disconnect").disabled=!connected; $("send").disabled=!connected; $("oku").disabled=!connected; $("connectUsb").disabled=connected;
+    ["baud","databits","parity","stopbits"].forEach(function(i){$(i).disabled=connected});
+  }
+
+  function crc16(bytes,poly,init,reflect){
+    var crc=init;
+    for(var i=0;i<bytes.length;i++){
+      if(reflect){
+        crc^=bytes[i];
+        for(var j=0;j<8;j++) crc=(crc&1)?((crc>>1)^poly):(crc>>1);
+      }else{
+        crc^=bytes[i]<<8;
+        for(var k=0;k<8;k++) crc=(crc&0x8000)?(((crc<<1)^poly)&0xFFFF):((crc<<1)&0xFFFF);
+      }
+    }
+    return crc&0xFFFF;
+  }
+
+  function parseInput(){
+    var raw=$("data").value, out=[];
+    if($("fmt").value==="hex"){
+      var clean=raw.replace(/0x/gi," ").replace(/[,;:\-]/g," ").replace(/\s+/g,"");
+      if(clean.length===0) throw new Error("Veri boş.");
+      if(!/^[0-9a-fA-F]+$/.test(clean)) throw new Error("Hex alanında yalnızca 0-9 ve A-F olabilir.");
+      if(clean.length%2) throw new Error("Hex bayt sayısı tam olmalı (çift sayıda hane).");
+      for(var i=0;i<clean.length;i+=2) out.push(parseInt(clean.substr(i,2),16));
+    }else{
+      if(raw.length===0) throw new Error("Veri boş.");
+      for(var j=0;j<raw.length;j++) out.push(raw.charCodeAt(j)&0xFF);
+    }
+    var c=$("crc").value;
+    if(c==="modbus"){var m=crc16(out,0xA001,0xFFFF,true); out.push(m&0xFF,(m>>8)&0xFF);}
+    else if(c==="ccitt"){var a=crc16(out,0x1021,0xFFFF,false); out.push((a>>8)&0xFF,a&0xFF);}
+    else if(c==="xmodem"){var x=crc16(out,0x1021,0x0000,false); out.push((x>>8)&0xFF,x&0xFF);}
+    var e=$("eol").value;
+    if(e==="cr") out.push(13); else if(e==="lf") out.push(10); else if(e==="crlf") out.push(13,10);
+    return new Uint8Array(out);
+  }
+
+  function flushRx(){
+    if(!rxBuf.length) return;
+    var arr=rxBuf; rxBuf=[]; lastRx=arr;
+    var t=ts()+"  RX ("+arr.length+")  "+hex(arr);
+    if($("showascii").checked) t+="  |"+asc(arr)+"|";
+    add("rx",t);
+  }
+
+  async function readLoop(){
+    while(port && port.readable && keepReading){
+      reader=port.readable.getReader();
+      try{
+        while(true){
+          var r=await reader.read();
+          if(r.done) break;
+          if(r.value && r.value.length){
+            for(var i=0;i<r.value.length;i++){ rxBuf.push(r.value[i]); rxq.push(r.value[i]); }
+            clearTimeout(rxTimer); rxTimer=setTimeout(flushRx,60);
+          }
+        }
+      }catch(err){
+        add("er",ts()+"  Okuma hatası: "+err.message);
+      }finally{
+        try{reader.releaseLock();}catch(e){}
+      }
+    }
+    flushRx();
+  }
+
+  async function connect(){
+    try{
+      port=await navigator.serial.requestPort();
+      await port.open({
+        baudRate:parseInt($("baud").value,10),
+        dataBits:parseInt($("databits").value,10),
+        parity:$("parity").value,
+        stopBits:parseInt($("stopbits").value,10),
+        flowControl:"none"
+      });
+      writer=port.writable.getWriter();
+      keepReading=true; readLoop(); applySignals();
+      setUi(true);
+      setStatus("Bağlı: "+$("baud").value+" baud, "+$("databits").value+(({none:"N",even:"E",odd:"O"})[$("parity").value])+$("stopbits").value,true);
+      add("sys",ts()+"  Bağlandı.");
+    }catch(err){
+      port=null;
+      var msg=(err&&err.name==="NotFoundError")?"Port seçilmedi.":("Bağlanılamadı: "+err.message);
+      setStatus(msg,false); add("er",ts()+"  "+msg);
+    }
+  }
+
+  async function disconnect(){
+    stopRepeat(); stopOku(); keepReading=false;
+    try{ if(reader) await reader.cancel(); }catch(e){}
+    try{ if(writer){ writer.releaseLock(); writer=null; } }catch(e){}
+    try{ if(port) await port.close(); }catch(e){}
+    port=null; reader=null; setUi(false); setStatus("Bağlı değil",false);
+    add("sys",ts()+"  Bağlantı kesildi.");
+  }
+
+  async function sendOnce(){
+    if(!writer) return;
+    try{
+      var bytes=parseInput();
+      await writer.write(bytes);
+      flushRx();
+      add("tx",ts()+"  TX ("+bytes.length+")  "+hex(bytes)+($("showascii").checked?"  |"+asc(bytes)+"|":""));
+    }catch(err){
+      add("er",ts()+"  Gönderilemedi: "+err.message); stopRepeat();
+    }
+  }
+
+  function stopRepeat(){ if(repTimer){clearInterval(repTimer); repTimer=null;} $("stoprep").disabled=true; }
+  function startSend(){
+    stopRepeat();
+    try{ parseInput(); }catch(err){ add("er",ts()+"  "+err.message); return; }
+    sendOnce();
+    var sec=parseFloat($("every").value);
+    if(sec>0){ repTimer=setInterval(sendOnce,Math.max(200,sec*1000)); $("stoprep").disabled=false; }
+  }
+
+  async function applySignals(){
+    if(!port) return;
+    try{ await port.setSignals({dataTerminalReady:$("dtr").checked,requestToSend:$("rts").checked}); }
+    catch(e){ add("er",ts()+"  DTR/RTS ayarlanamadı: "+e.message); }
+  }
+  $("dtr").addEventListener("change",applySignals);
+  $("rts").addEventListener("change",applySignals);
+
+  function findValue(){
+    var out=$("fres"), txt=$("fv").value.trim().replace(",",".");
+    var v=parseFloat(txt);
+    if(isNaN(v)){ out.textContent="Geçerli bir sayı yazın."; return; }
+    if(!lastRx.length){ out.textContent="Henüz veri gelmedi. Önce cihazdan bir cevap alın."; return; }
+    var a=lastRx, dv=new DataView(new Uint8Array(a).buffer), n=a.length, res=[];
+    var dec=(txt.split(".")[1]||"").length, tol=0.5*Math.pow(10,-dec)+1e-9;
+    var scales=[1,10,100,1000,10000,0.1,0.01,0.001];
+    function chk(val,name,off){
+      if(!isFinite(val)) return;
+      scales.forEach(function(s){
+        if(Math.abs(val/s-v)<=tol && res.length<40) res.push("bayt "+off+": "+name+"  ham="+val+"  ölçek="+s);
+      });
+    }
+    for(var i=0;i<n;i++){
+      if(i+2<=n){ chk(dv.getUint16(i,false),"u16 BE",i); chk(dv.getUint16(i,true),"u16 LE",i); chk(dv.getInt16(i,false),"i16 BE",i); chk(dv.getInt16(i,true),"i16 LE",i); }
+      if(i+4<=n){ chk(dv.getUint32(i,false),"u32 BE",i); chk(dv.getUint32(i,true),"u32 LE",i); chk(dv.getFloat32(i,false),"f32 BE",i); chk(dv.getFloat32(i,true),"f32 LE",i); }
+    }
+    var text=asc(a), nums=(text.match(/-?\d+[.,]?\d*/g)||[]);
+    var lines2=["Çerçeve uzunluğu: "+n+" bayt"];
+    if(nums.length) lines2.push("ASCII içindeki sayılar: "+nums.join("  "));
+    lines2.push(res.length? "Eşleşmeler ("+res.length+"):\n"+res.join("\n") : "İkili biçimde eşleşme bulunamadı.");
+    lines2.push("İpucu: Eşleşmeyi doğrulamak için cihazdaki değer değişince yeni çerçeveyle tekrar arayın. Hep aynı baytta çıkan eşleşme doğrudur.");
+    out.textContent=lines2.join("\n");
+  }
+  $("find").addEventListener("click",findValue);
+
+  // ---- Akım Limnigraf Oku (Lim_Serial.Limnigraf_Setup_Transfer ile aynı sıra) ----
+  var okuBusy=false, okuTimer=null;
+  function sleep(ms){ return new Promise(function(r){ setTimeout(r,ms); }); }
+  async function readN(n,ms){
+    var t0=Date.now();
+    while(rxq.length<n){
+      if(Date.now()-t0>ms) throw new Error("Cihazdan cevap gelmedi ("+rxq.length+"/"+n+" bayt).");
+      await sleep(8);
+    }
+    return rxq.splice(0,n);
+  }
+  async function wr(arr){ await writer.write(new Uint8Array(arr)); add("tx",ts()+"  TX ("+arr.length+")  "+hex(arr)); }
+  async function okuOnce(){
+    if(!writer||okuBusy) return null;
+    okuBusy=true;
+    try{
+      flushRx(); await sleep(30); rxq.length=0;
+      await wr([0x30]);
+      var a=await readN(2,1000);
+      await wr([0x54,0x00]);
+      var h=await readN(5,1000);
+      var len=h[3]+h[4]*256;
+      if(len>4096) throw new Error("Beklenmeyen veri uzunluğu: "+len);
+      var d=await readN(len,3000);
+      await wr([0x43,0x41]);
+      return {a:a,h:h,d:d};
+    } finally { okuBusy=false; }
+  }
+  function bcd(b){ return (b>>4)*10+(b&15); }
+  function pd(n){ return String(n).padStart(2,"0"); }
+  async function okuAndShow(){
+    var out=$("okuRes");
+    try{
+      var r=await okuOnce(); if(!r) return;
+      var d=r.d;
+      var g=function(i){ return i<d.length?d[i]:0; };
+      var w=function(i){ return g(i)+g(i+1)*256; };
+      var D=function(y,mo,da,h,mi){ return pd(bcd(g(da)))+"/"+pd(bcd(g(mo)))+"/"+(2000+bcd(g(y)))+" "+pd(bcd(g(h)))+":"+pd(bcd(g(mi))); };
+      var lv=w(132), sg=lv>32767?lv-65536:lv;
+      $("okuLevel").textContent=lv+(sg!==lv?"   (işaretli: "+sg+")":"");
+      var L=[];
+      if(d.length<166) L.push("Uyarı: veri beklenenden kısa ("+d.length+" bayt). Değerler eksik olabilir.");
+      L.push("Seri no: "+w(163)+"   Tip kodu: "+g(165));
+      L.push("Bölge: "+g(11)+"   Havza: "+g(12)+"   İstasyon: "+w(13));
+      L.push("Eşel: "+w(15)+"   Ort.Ürt: "+g(17)+"   Aralık: "+g(18)+"   Bölen: "+g(26));
+      L.push("Cihaz saati: "+D(156,157,158,160,161));
+      L.push("Son kayıt: "+D(142,143,144,146,147));
+      L.push("Maks: "+w(138)+"  ("+pd(bcd(g(141)))+":"+pd(bcd(g(140)))+")");
+      L.push("Min: "+w(134)+"  ("+pd(bcd(g(137)))+":"+pd(bcd(g(136)))+")");
+      L.push("Alarm yüksek / düşük / hızlı: "+w(24)+" / "+w(22)+" / "+w(0));
+      L.push("Pil ham bayt: "+g(152)+"   Alarm bayrağı: "+g(151));
+      L.push("Okuma: "+ts()+"  ("+d.length+" bayt)");
+      out.textContent=L.join("\n");
+      add("sys",ts()+"  Okuma tamam, anlık seviye ham değer: "+lv);
+    }catch(e){
+      out.textContent="Okunamadı: "+e.message;
+      add("er",ts()+"  Okunamadı: "+e.message);
+    }
+  }
+  function stopOku(){ if(okuTimer){ clearInterval(okuTimer); okuTimer=null; } var c=$("okuAuto"); if(c) c.checked=false; }
+  async function usbProbe(){
+    var out=$("usbRes");
+    if(!navigator.usb){ out.textContent="Bu tarayıcı WebUSB desteklemiyor."; return; }
+    try{
+      var dev=await navigator.usb.requestDevice({filters:[]});
+      var hx=function(n){ return n.toString(16).padStart(4,"0").toUpperCase(); };
+      var chip=({"1A86":"CH340/CH341","0403":"FTDI","10C4":"Silicon Labs CP210x","067B":"Prolific PL2303"})[hx(dev.vendorId)]||"bilinmiyor";
+      var L=["Üretici kodu (VID): "+hx(dev.vendorId),"Ürün kodu (PID): "+hx(dev.productId),"Olası çip: "+chip,"Ad: "+(dev.productName||"-")+" / "+(dev.manufacturerName||"-")];
+      try{
+        dev.configurations[0].interfaces.forEach(function(i){
+          var a=i.alternates[0];
+          L.push("Arayüz "+i.interfaceNumber+": sınıf "+a.interfaceClass+", uç nokta "+a.endpoints.map(function(e){ return e.direction+e.endpointNumber; }).join(","));
+        });
+      }catch(e){}
+      out.textContent=L.join("\n");
+      add("sys",ts()+"  USB: VID "+hx(dev.vendorId)+" PID "+hx(dev.productId)+" ("+chip+")");
+    }catch(err){ out.textContent="Aygıt seçilmedi veya erişilemedi: "+err.message; }
+  }
+  $("usbBtn").addEventListener("click",usbProbe);
+  $("connectUsb").addEventListener("click",connectUsb);
+
+  // ---- WebUSB ile FTDI (FT232) sürücüsü: Web Serial kabloyu görmediğinde kullanılır ----
+  var usbDev=null, usbPkt=64;
+  async function ftdiCtl(req,val,idx){
+    var r=await usbDev.controlTransferOut({requestType:"vendor",recipient:"device",request:req,value:val,index:idx});
+    if(r.status!=="ok") throw new Error("USB kontrol komutu başarısız (istek "+req+": "+r.status+")");
+  }
+  function ftdiBaud(baud){
+    var frac=[0,3,2,4,1,5,6,7], d8=Math.round(24000000/baud), code=frac[d8&7];
+    return [((d8>>3)&0x3FFF)|((code&3)<<14), (code>>2)&1];
+  }
+  async function usbReadLoop(ep){
+    while(usbDev && keepReading){
+      try{
+        var r=await usbDev.transferIn(ep,usbPkt*8);
+        if(r.status==="ok" && r.data && r.data.byteLength>2){
+          var u=new Uint8Array(r.data.buffer,r.data.byteOffset,r.data.byteLength);
+          for(var o=0;o<u.length;o+=usbPkt){
+            var end=Math.min(o+usbPkt,u.length);
+            for(var i=o+2;i<end;i++){ rxBuf.push(u[i]); rxq.push(u[i]); }
+          }
+          clearTimeout(rxTimer); rxTimer=setTimeout(flushRx,60);
+        } else if(r.status==="stall"){ await usbDev.clearHalt("in",ep); }
+      }catch(err){
+        if(keepReading) add("er",ts()+"  USB okuma hatası: "+err.message);
+        break;
+      }
+    }
+  }
+  async function connectUsb(){
+    if(!navigator.usb){ setStatus("Bu tarayıcı WebUSB desteklemiyor.",false); return; }
+    try{
+      var dev=await navigator.usb.requestDevice({filters:[{vendorId:0x0403}]});
+      await dev.open();
+      if(dev.configuration===null) await dev.selectConfiguration(1);
+      await dev.claimInterface(0);
+      usbDev=dev;
+      var epIn=1, epOut=2;
+      try{
+        dev.configuration.interfaces[0].alternates[0].endpoints.forEach(function(e){
+          if(e.direction==="in"){ epIn=e.endpointNumber; usbPkt=e.packetSize; } else { epOut=e.endpointNumber; }
+        });
+      }catch(e){}
+      var baud=parseInt($("baud").value,10), bv=ftdiBaud(baud);
+      var par=({none:0,odd:1,even:2})[$("parity").value], stop=($("stopbits").value==="2")?2:0;
+      await ftdiCtl(0,0,1);
+      await ftdiCtl(3,bv[0],bv[1]);
+      await ftdiCtl(4,parseInt($("databits").value,10)|(par<<8)|(stop<<11),1);
+      await ftdiCtl(2,0,1);
+      port={
+        setSignals:function(s){ return ftdiCtl(1,(s.dataTerminalReady?0x0101:0x0100)|(s.requestToSend?0x0202:0x0200),1); },
+        close:async function(){ try{ await usbDev.releaseInterface(0); }catch(e){} try{ await usbDev.close(); }catch(e){} usbDev=null; }
+      };
+      writer={
+        write:function(b){ return usbDev.transferOut(epOut,b).then(function(r){ if(r.status!=="ok") throw new Error("USB yazma hatası: "+r.status); }); },
+        releaseLock:function(){}
+      };
+      keepReading=true; usbReadLoop(epIn); applySignals();
+      setUi(true);
+      setStatus("USB bağlı (FTDI): "+baud+" baud",true);
+      add("sys",ts()+"  FTDI WebUSB bağlantısı kuruldu.");
+    }catch(err){
+      var msg=(err&&err.name==="NotFoundError")?"Aygıt seçilmedi.":("USB bağlanılamadı: "+err.message);
+      setStatus(msg,false); add("er",ts()+"  "+msg);
+      try{ if(usbDev){ await usbDev.close(); } }catch(e){}
+      usbDev=null; port=null; writer=null;
+    }
+  }
+  $("oku").addEventListener("click",okuAndShow);
+  $("okuAuto").addEventListener("change",function(){
+    if(this.checked){ okuAndShow(); okuTimer=setInterval(okuAndShow,3000); } else { stopOku(); }
+  });
+
+  $("connect").addEventListener("click",connect);
+  $("disconnect").addEventListener("click",disconnect);
+  $("send").addEventListener("click",startSend);
+  $("stoprep").addEventListener("click",stopRepeat);
+  $("data").addEventListener("keydown",function(e){ if(e.key==="Enter" && !$("send").disabled) startSend(); });
+  $("clear").addEventListener("click",function(){logEl.textContent=""; lines=[];});
+  $("copy").addEventListener("click",function(){
+    var t=lines.join("\n");
+    if(navigator.clipboard){ navigator.clipboard.writeText(t).then(function(){add("sys",ts()+"  Kopyalandı.");},function(){add("er",ts()+"  Kopyalanamadı.");}); }
+  });
+  $("save").addEventListener("click",function(){
+    try{
+      var blob=new Blob([lines.join("\r\n")],{type:"text/plain"});
+      var a=document.createElement("a");
+      a.href=URL.createObjectURL(blob); a.download="limnigraf-kayit.txt";
+      document.body.appendChild(a); a.click(); a.remove();
+    }catch(e){ add("er",ts()+"  Dosya kaydedilemedi, Kopyala düğmesini kullanın."); }
+  });
+  if("serial" in navigator){
+    navigator.serial.addEventListener("disconnect",function(){ if(port){ add("er",ts()+"  Kablo çıkarıldı."); disconnect(); } });
+  }
+})();
+</script>
+</body>
+</html>
